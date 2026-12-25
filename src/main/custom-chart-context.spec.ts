@@ -708,6 +708,77 @@ describe('CustomChartContext', () => {
             );
         });
 
+        test('syncChartConfig gets the config and visual props under validation, and its result is returned as customChartConfig', async () => {
+            const modelConfig = [{ key: 'model', dimensions: [] }];
+            const validatedConfig = [{ key: 'validated', dimensions: [] }];
+            const syncedConfig = [{ key: 'synced', dimensions: [] }];
+            const visualProps = { color: 'red' };
+            const syncChartConfig = jest.fn().mockReturnValue(syncedConfig);
+            const chartConfigEditorDefinition = jest.fn().mockReturnValue([]);
+            customChartContext = new CustomChartContext({
+                getDefaultChartConfig,
+                getQueriesFromChartConfig,
+                renderChart,
+                visualPropEditorDefinition: { elements: [] },
+                chartConfigEditorDefinition,
+                validateConfig: () => ({ isValid: true }),
+                validateVisualProps: () => ({ isValid: true }),
+                // The config callback must see the props as they were before
+                // this one changed them.
+                syncCustomVisualProps: () => ({ color: 'blue' }),
+                syncChartConfig,
+            });
+            await eventProcessor({
+                payload: {
+                    ...mockInitializeContextPayload,
+                    chartModel: {
+                        ...mockInitializeContextPayload.chartModel,
+                        config: { chartConfig: modelConfig },
+                    },
+                },
+                eventType: TSToChartEvent.Initialize,
+            });
+
+            // Visual props validation: the chart model's config is synced.
+            const visualPropsResponse = eventProcessor({
+                payload: { visualProps },
+                eventType: TSToChartEvent.VisualPropsValidate,
+                source: 'ts-host-app',
+            });
+            expect(syncChartConfig).toHaveBeenLastCalledWith(
+                customChartContext,
+                modelConfig,
+                visualProps,
+            );
+            expect(visualPropsResponse).toStrictEqual({
+                isValid: true,
+                visualPropEditorDefinition: { elements: [] },
+                chartConfigEditorDefinition: [],
+                customVisualProps: { color: 'blue' },
+                customChartConfig: syncedConfig,
+            });
+            // The editor definitions are built for the config the chart keeps.
+            expect(
+                chartConfigEditorDefinition.mock.calls[
+                    chartConfigEditorDefinition.mock.calls.length - 1
+                ][0].config.chartConfig,
+            ).toBe(syncedConfig);
+
+            // Chart config validation: the config in the payload is synced,
+            // and there are no visual props under validation.
+            const chartConfigResponse = eventProcessor({
+                payload: { chartConfig: validatedConfig },
+                eventType: TSToChartEvent.ChartConfigValidate,
+                source: 'ts-host-app',
+            });
+            expect(syncChartConfig).toHaveBeenLastCalledWith(
+                customChartContext,
+                validatedConfig,
+                undefined,
+            );
+            expect(chartConfigResponse.customChartConfig).toBe(syncedConfig);
+        });
+
         test('TSToChartEvent.MixpanelEvent should call trackMixpanelEvent handler when provided', () => {
             // Create a mock handler that returns event name and payload
             const mockTrackMixpanelEvent = jest.fn().mockReturnValue({

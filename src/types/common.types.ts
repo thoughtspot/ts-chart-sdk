@@ -472,6 +472,13 @@ export type SuccessValidationResponse = {
     chartConfigEditorDefinition: ChartConfigEditorDefinition[];
     visualPropEditorDefinition: VisualPropEditorDefinition;
     customVisualProps?: VisualProps;
+    /**
+     * The chart config returned by the chart's `syncChartConfig` callback.
+     * Present only when the chart defines that callback.
+     *
+     * @version SDK: 2.15.0 | ThoughtSpot:
+     */
+    customChartConfig?: ChartConfig[];
 };
 
 export type VisualPropError = {
