@@ -303,6 +303,38 @@ export type CustomChartContextProps = {
     ) => VisualProps;
 
     /**
+     * Function to sync the chart config with the chart model.
+     * This callback is invoked next to `syncCustomVisualProps`, whenever
+     * ThoughtSpot validates the visual props or the chart config. Use it to
+     * bring a stored chart config to the shape the chart expects, for example
+     * after a chart release renamed a dimension or moved a column to another
+     * one.
+     *
+     * The returned config is sent back to ThoughtSpot as `customChartConfig`
+     * on the validation response. A ThoughtSpot release that reads it stores
+     * it when it differs from the config it holds; an older release ignores
+     * it. A chart that does not define this callback gets a validation
+     * response without `customChartConfig`.
+     *
+     * @param chartContext - The current chart context instance
+     * @param chartConfig - The chart config under validation. While the visual
+     * props are validated, this is the chart model's current config.
+     * @param visualProps - The visual props under validation, as they were
+     * before `syncCustomVisualProps` ran. Undefined while the chart config is
+     * validated. A chart that versions its config together with its visual
+     * props reads the stored version from here.
+     * @returns {@link ChartConfig}[] - The chart config to keep. Return
+     * `chartConfig` itself when nothing changes.
+     *
+     * @version SDK: 2.15.0 | ThoughtSpot:
+     */
+    syncChartConfig?: (
+        chartContext: CustomChartContext,
+        chartConfig: ChartConfig[],
+        visualProps?: VisualProps,
+    ) => ChartConfig[];
+
+    /**
      * Definition to help edit/customize the chart config from chart config editor on the
      * TS app. If not provided, chart queries will not be configurable in editor
      *
@@ -841,7 +873,7 @@ export class CustomChartContext {
             currentValidationState.visualProps,
             changeInfo,
         );
-        const currentVisualProps = {
+        const currentVisualProps: Partial<ChartModel> = {
             ...currentValidationState,
             visualProps: _.merge(
                 {},
@@ -849,6 +881,32 @@ export class CustomChartContext {
                 syncedCustomVisualProps ?? {},
             ),
         };
+
+        // Only a chart that defines syncChartConfig gets customChartConfig
+        // back, so the response of every other chart stays as it was.
+        const { syncChartConfig } = this.chartContextProps;
+        const syncedChartConfig = _.isFunction(syncChartConfig)
+            ? {
+                  customChartConfig: syncChartConfig(
+                      this,
+                      currentValidationState.config?.chartConfig ??
+                          this.chartModel?.config?.chartConfig ??
+                          [],
+                      // Before the visual props sync: a chart that versions
+                      // both together has to see the same stored state in
+                      // both callbacks.
+                      currentValidationState.visualProps,
+                  ),
+              }
+            : {};
+        if ('customChartConfig' in syncedChartConfig) {
+            // The editor definitions describe the config the chart keeps.
+            currentVisualProps.config = {
+                ...this.chartModel?.config,
+                ...currentValidationState.config,
+                chartConfig: syncedChartConfig.customChartConfig,
+            };
+        }
 
         const visualPropEditorDefinition = this.getVisualPropEditorDefinition(
             activeColumnId,
@@ -862,6 +920,7 @@ export class CustomChartContext {
             visualPropEditorDefinition,
             chartConfigEditorDefinition,
             customVisualProps: syncedCustomVisualProps,
+            ...syncedChartConfig,
         };
     }
 
